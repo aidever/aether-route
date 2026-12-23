@@ -297,6 +297,8 @@ pub fn execute_tool(state: &mut AppState, name: &str, args: &Value) -> Value {
                     nodes: 0,
                     updated: "尚未同步".into(),
                     ok: true,
+                    userinfo: None,
+                    raw_proxies: vec![],
                 };
                 state.sources.push(item.clone());
                 item

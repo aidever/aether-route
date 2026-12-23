@@ -197,3 +197,11 @@ export const DEFAULT_DESKTOP_CAPS: PlatformCapabilities = {
   supportsOutboundSubscription: true,
   supportsLocalListeners: true,
 };
+
+export interface KernelStatus {
+  running: boolean;
+  pid: number | null;
+  binaryPath: string | null;
+  configPath: string | null;
+  version: string | null;
+}

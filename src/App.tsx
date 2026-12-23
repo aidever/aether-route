@@ -12,10 +12,11 @@ import {
   DEFAULT_DESKTOP_CAPS,
   INITIAL_STATE,
   type AppState,
+  type KernelStatus,
   type NavView,
   type PlatformCapabilities,
 } from "./types";
-import { fetchCapabilities, fetchState, saveState } from "./api/client";
+import { fetchCapabilities, fetchKernelStatus, fetchState, saveState } from "./api/client";
 import { HomeView } from "./views/HomeView";
 import { ProxiesView } from "./views/ProxiesView";
 import { ListenersView } from "./views/ListenersView";
@@ -26,6 +27,7 @@ import { SettingsView } from "./views/SettingsView";
 export function App() {
   const [state, setState] = useState<AppState>(INITIAL_STATE);
   const [caps, setCaps] = useState<PlatformCapabilities>(DEFAULT_DESKTOP_CAPS);
+  const [kernel, setKernel] = useState<KernelStatus | null>(null);
   const [view, setView] = useState<NavView>("home");
   const [moreOpen, setMoreOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -37,11 +39,14 @@ export function App() {
     void fetchState().then((s) => {
       if (s) setState(s);
     });
+    void fetchKernelStatus().then((k) => {
+      if (k) setKernel(k);
+    });
   }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
   }, []);
 
   const updateState = useCallback((fn: (s: AppState) => AppState) => {
@@ -110,16 +115,36 @@ export function App() {
       {/* Main Content */}
       <main className="flex-1 px-4 py-6 sm:px-8 sm:py-10 pb-24 lg:pb-10 overflow-y-auto">
         {view === "home" && (
-          <HomeView state={state} caps={caps} onUpdate={updateState} onNavigate={setView} onToast={showToast} />
+          <HomeView
+            state={state}
+            caps={caps}
+            kernel={kernel}
+            onUpdate={updateState}
+            onReplace={setState}
+            onKernelChange={setKernel}
+            onNavigate={setView}
+            onToast={showToast}
+          />
         )}
         {view === "proxies" && (
-          <ProxiesView state={state} onUpdate={updateState} onNavigate={setView} onToast={showToast} />
+          <ProxiesView
+            state={state}
+            onReplace={setState}
+            onNavigate={setView}
+            onToast={showToast}
+          />
         )}
         {view === "listeners" && (
           <ListenersView state={state} onUpdate={updateState} onToast={showToast} />
         )}
         {view === "profiles" && (
-          <ProfilesView state={state} caps={caps} onUpdate={updateState} onToast={showToast} />
+          <ProfilesView
+            state={state}
+            caps={caps}
+            onUpdate={updateState}
+            onReplace={setState}
+            onToast={showToast}
+          />
         )}
         {view === "agent" && (
           <AgentView state={state} onUpdate={updateState} onReplace={setState} onToast={showToast} />
@@ -207,7 +232,7 @@ export function App() {
 
       {/* Quiet Toast */}
       {toast && (
-        <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-neutral-900 text-white text-xs font-medium shadow-lg">
+        <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-neutral-900 text-white text-xs font-medium shadow-lg max-w-[90vw] truncate">
           {toast}
         </div>
       )}

@@ -1,14 +1,18 @@
-import { Plus } from "lucide-react";
+import { useState } from "react";
+import { Gauge, Loader2, Plus } from "lucide-react";
+import { selectProxy, testProxyDelay } from "../api/client";
 import type { AppState, NavView } from "../types";
 
 interface Props {
   state: AppState;
-  onUpdate: (fn: (s: AppState) => AppState) => void;
+  onReplace: (s: AppState) => void;
   onNavigate: (v: NavView) => void;
   onToast: (msg: string) => void;
 }
 
-export function ProxiesView({ state, onUpdate, onNavigate, onToast }: Props) {
+export function ProxiesView({ state, onReplace, onNavigate, onToast }: Props) {
+  const [testingNode, setTestingNode] = useState<string | null>(null);
+
   if (state.proxyGroups.length === 0) {
     return (
       <div className="max-w-2xl mx-auto">
@@ -29,6 +33,30 @@ export function ProxiesView({ state, onUpdate, onNavigate, onToast }: Props) {
     );
   }
 
+  const handleSelect = async (group: string, node: string) => {
+    try {
+      const next = await selectProxy(group, node);
+      onReplace(next);
+      onToast(`${group} → ${node}`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "节点切换失败");
+    }
+  };
+
+  const handleTestDelay = async (e: React.MouseEvent, node: string) => {
+    e.stopPropagation();
+    setTestingNode(node);
+    try {
+      const res = await testProxyDelay(node);
+      onReplace(res.state);
+      onToast(`${node}: ${res.ms} ms`);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "测速失败");
+    } finally {
+      setTestingNode(null);
+    }
+  };
+
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <h1 className="text-lg font-semibold text-neutral-900">节点</h1>
@@ -46,20 +74,17 @@ export function ProxiesView({ state, onUpdate, onNavigate, onToast }: Props) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {group.nodes.map((node) => {
               const selected = group.selected === node.name;
+              const testing = testingNode === node.name;
               return (
-                <button
+                <div
                   key={node.name}
-                  onClick={() => {
-                    onUpdate((s) => ({
-                      ...s,
-                      rev: s.rev + 1,
-                      proxyGroups: s.proxyGroups.map((g) =>
-                        g.name === group.name ? { ...g, selected: node.name } : g
-                      ),
-                    }));
-                    onToast(`${group.name} → ${node.name}`);
+                  onClick={() => handleSelect(group.name, node.name)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") handleSelect(group.name, node.name);
                   }}
-                  className={`touch-target px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between transition cursor-pointer ${
+                  className={`touch-target px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition cursor-pointer ${
                     selected
                       ? "border-neutral-900 bg-neutral-900 text-white"
                       : "border-neutral-200 bg-white text-neutral-800 hover:border-neutral-300"
@@ -71,10 +96,27 @@ export function ProxiesView({ state, onUpdate, onNavigate, onToast }: Props) {
                       {node.proto}
                     </div>
                   </div>
-                  <span className={`mono text-xs shrink-0 ${selected ? "text-neutral-200" : "text-neutral-500"}`}>
-                    {node.ms > 0 ? `${node.ms} ms` : "—"}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={(e) => handleTestDelay(e, node.name)}
+                    disabled={testing}
+                    title="测速"
+                    className={`mono text-xs shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg transition cursor-pointer ${
+                      selected
+                        ? "text-neutral-200 hover:bg-white/10"
+                        : "text-neutral-500 hover:bg-neutral-100"
+                    }`}
+                  >
+                    {testing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <>
+                        <Gauge className="w-3 h-3" />
+                        {node.ms > 0 ? `${node.ms} ms` : "测速"}
+                      </>
+                    )}
+                  </button>
+                </div>
               );
             })}
           </div>

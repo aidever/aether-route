@@ -1,7 +1,10 @@
 pub mod agent;
 pub mod composer;
+pub mod controller;
+pub mod kernel;
 pub mod mcp;
 pub mod models;
 pub mod platform;
 pub mod redaction;
 pub mod storage;
+pub mod subscription;

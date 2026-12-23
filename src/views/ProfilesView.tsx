@@ -1,46 +1,49 @@
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { importSubscription } from "../api/client";
 import type { AppState, PlatformCapabilities } from "../types";
 
 interface Props {
   state: AppState;
   caps: PlatformCapabilities;
   onUpdate: (fn: (s: AppState) => AppState) => void;
+  onReplace: (s: AppState) => void;
   onToast: (msg: string) => void;
 }
 
-export function ProfilesView({ state, caps, onUpdate, onToast }: Props) {
+export function ProfilesView({ state, caps, onUpdate, onReplace, onToast }: Props) {
   const [urlInput, setUrlInput] = useState("");
   const [nameInput, setNameInput] = useState("");
+  const [syncingUrl, setSyncingUrl] = useState<string | null>(null);
   const prof = state.profiles.find((p) => p.id === state.activeProfileId) || state.profiles[0];
 
-  const handleAddSource = (e: React.FormEvent) => {
+  const handleImport = async (url: string, name?: string) => {
+    setSyncingUrl(url);
+    try {
+      const res = await importSubscription(url, name);
+      onReplace(res.state);
+      onToast(`同步完成，解析 ${res.nodes} 个节点`);
+      return true;
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "订阅同步失败");
+      return false;
+    } finally {
+      setSyncingUrl(null);
+    }
+  };
+
+  const handleAddSource = async (e: React.FormEvent) => {
     e.preventDefault();
     const u = urlInput.trim();
     if (!u.startsWith("http://") && !u.startsWith("https://")) {
       onToast("订阅链接须以 http:// 或 https:// 开头");
       return;
     }
-    const name = nameInput.trim() || "外部订阅";
-    onUpdate((s) => ({
-      ...s,
-      rev: s.rev + 1,
-      sources: [
-        ...s.sources,
-        {
-          id: `src-${Date.now()}`,
-          name,
-          url: u,
-          policy: "auto",
-          nodes: 0,
-          updated: "已添加",
-          ok: true,
-        },
-      ],
-    }));
-    setNameInput("");
-    setUrlInput("");
-    onToast(`已添加订阅「${name}」`);
+    const ok = await handleImport(u, nameInput.trim() || undefined);
+    if (ok) {
+      setNameInput("");
+      setUrlInput("");
+    }
   };
 
   return (
@@ -51,7 +54,7 @@ export function ProfilesView({ state, caps, onUpdate, onToast }: Props) {
       <section className="surface-card p-5 space-y-4">
         <div>
           <h2 className="text-sm font-semibold text-neutral-900">上游订阅源</h2>
-          <p className="text-xs text-neutral-500 mt-0.5">添加企业 VPN 或标准 Clash YAML 订阅链接。</p>
+          <p className="text-xs text-neutral-500 mt-0.5">支持标准 Clash / Mihomo YAML 及 Base64 节点列表。</p>
         </div>
 
         <form onSubmit={handleAddSource} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
@@ -70,10 +73,15 @@ export function ProfilesView({ state, caps, onUpdate, onToast }: Props) {
           />
           <button
             type="submit"
-            className="touch-target sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-xl bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 cursor-pointer"
+            disabled={syncingUrl !== null}
+            className="touch-target sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-xl bg-neutral-900 text-white text-xs font-medium hover:bg-neutral-800 cursor-pointer disabled:opacity-60"
           >
-            <Plus className="w-4 h-4" />
-            添加
+            {syncingUrl === urlInput.trim() && urlInput.trim() !== "" ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Plus className="w-4 h-4" />
+            )}
+            同步
           </button>
         </form>
 
@@ -82,23 +90,36 @@ export function ProfilesView({ state, caps, onUpdate, onToast }: Props) {
             {state.sources.map((src) => (
               <div key={src.id} className="py-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-neutral-900 truncate">{src.name}</div>
+                  <div className="text-sm font-medium text-neutral-900 truncate">
+                    {src.name}
+                    <span className="ml-2 text-xs font-normal text-neutral-400 mono">{src.nodes} 节点</span>
+                  </div>
                   <div className="text-xs text-neutral-400 truncate mono">{src.updated}</div>
                 </div>
-                <button
-                  onClick={() => {
-                    onUpdate((s) => ({
-                      ...s,
-                      rev: s.rev + 1,
-                      sources: s.sources.filter((x) => x.id !== src.id),
-                    }));
-                    onToast(`已移除「${src.name}」`);
-                  }}
-                  className="touch-target p-2 rounded-lg text-neutral-400 hover:text-red-600 cursor-pointer"
-                  aria-label="删除订阅"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => handleImport(src.url, src.name)}
+                    disabled={syncingUrl === src.url}
+                    className="touch-target p-2 rounded-lg text-neutral-400 hover:text-neutral-900 cursor-pointer"
+                    aria-label="刷新订阅"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${syncingUrl === src.url ? "animate-spin" : ""}`} />
+                  </button>
+                  <button
+                    onClick={() => {
+                      onUpdate((s) => ({
+                        ...s,
+                        rev: s.rev + 1,
+                        sources: s.sources.filter((x) => x.id !== src.id),
+                      }));
+                      onToast(`已移除「${src.name}」`);
+                    }}
+                    className="touch-target p-2 rounded-lg text-neutral-400 hover:text-red-600 cursor-pointer"
+                    aria-label="删除订阅"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

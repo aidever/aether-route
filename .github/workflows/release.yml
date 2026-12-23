@@ -9,26 +9,41 @@ on:
 permissions:
   contents: write
 
+env:
+  MIHOMO_VERSION: v1.19.35
+
 jobs:
-  build-linux-headless:
-    name: Linux Headless Daemon (x86_64)
+  linux-headless:
+    name: Linux Headless Daemon (x86_64 + Mihomo)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: "22"
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci && npm run build
       - run: cargo build --release -p aether-daemon
-      - run: |
-          mkdir -p staging/aether-route-linux-x86_64-headless
-          cp target/release/aether-daemon staging/aether-route-linux-x86_64-headless/
-          cp deploy/aether-daemon.service staging/aether-route-linux-x86_64-headless/
-          tar -czf aether-route-linux-x86_64-headless.tar.gz -C staging aether-route-linux-x86_64-headless
+      - name: Fetch Mihomo Linux amd64 kernel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/mihomo
+          gh release download "${MIHOMO_VERSION}" --repo MetaCubeX/mihomo --pattern "mihomo-linux-amd64-v1-${MIHOMO_VERSION}.gz" -D /tmp/mihomo
+          gunzip -c /tmp/mihomo/mihomo-linux-amd64-v1-${MIHOMO_VERSION}.gz > /tmp/mihomo/mihomo
+          chmod +x /tmp/mihomo/mihomo
+          /tmp/mihomo/mihomo -v
+      - name: Package headless daemon + Mihomo kernel
+        run: |
+          mkdir -p release-linux
+          cp target/release/aether-daemon release-linux/
+          cp /tmp/mihomo/mihomo release-linux/
+          cp deploy/aether-daemon.service release-linux/
+          tar -czf aether-route-linux-x86_64-headless.tar.gz -C release-linux .
           sha256sum aether-route-linux-x86_64-headless.tar.gz > aether-route-linux-x86_64-headless.sha256
+          ls -lh aether-route-linux-x86_64-headless.tar.gz
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux-headless
@@ -36,111 +51,147 @@ jobs:
             aether-route-linux-x86_64-headless.tar.gz
             aether-route-linux-x86_64-headless.sha256
 
-  build-windows:
-    name: Desktop Tauri (Windows x64)
-    runs-on: windows-latest
-    timeout-minutes: 45
+  desktop-windows:
+    name: Desktop Tauri (Windows x64 + Mihomo)
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: "22"
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "./src-tauri -> target"
+          workspaces: "src-tauri -> target"
+      - name: Fetch Mihomo Windows amd64 sidecar
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path src-tauri/binaries | Out-Null
+          New-Item -ItemType Directory -Force -Path mihomo-tmp | Out-Null
+          gh release download $env:MIHOMO_VERSION --repo MetaCubeX/mihomo --pattern "mihomo-windows-amd64-v1-$($env:MIHOMO_VERSION).zip" -D mihomo-tmp
+          Expand-Archive -Path "mihomo-tmp/mihomo-windows-amd64-v1-$($env:MIHOMO_VERSION).zip" -DestinationPath mihomo-tmp -Force
+          $exe = Get-ChildItem -Path mihomo-tmp -Filter "*.exe" | Select-Object -First 1
+          Copy-Item $exe.FullName -Destination "src-tauri/binaries/mihomo-x86_64-pc-windows-msvc.exe"
+          Get-Item "src-tauri/binaries/mihomo-x86_64-pc-windows-msvc.exe"
       - run: npm ci
-      - run: npx tauri build --target x86_64-pc-windows-msvc
+      - run: npx tauri build --target x86_64-pc-windows-msvc --config src-tauri/tauri.desktop.conf.json
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows-x64
           path: |
-            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
             src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
 
-  build-macos-arm64:
-    name: Desktop Tauri (macOS ARM64)
+  desktop-macos:
+    name: Desktop Tauri (macOS ARM64 + Mihomo)
     runs-on: macos-15-intel
-    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: "22"
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "./src-tauri -> target"
+          workspaces: "src-tauri -> target"
+      - name: Fetch Mihomo macOS ARM64 sidecar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p src-tauri/binaries /tmp/mihomo
+          gh release download "${MIHOMO_VERSION}" --repo MetaCubeX/mihomo --pattern "mihomo-darwin-arm64-${MIHOMO_VERSION}.gz" -D /tmp/mihomo
+          gunzip -c /tmp/mihomo/mihomo-darwin-arm64-${MIHOMO_VERSION}.gz > src-tauri/binaries/mihomo-aarch64-apple-darwin
+          chmod +x src-tauri/binaries/mihomo-aarch64-apple-darwin
+          ls -lh src-tauri/binaries/mihomo-aarch64-apple-darwin
       - run: npm ci
-      - env:
-          APPLE_SIGNING_IDENTITY: "-"
-        run: npx tauri build --target aarch64-apple-darwin
+      - run: npx tauri build --target aarch64-apple-darwin --config src-tauri/tauri.desktop.conf.json
       - uses: actions/upload-artifact@v7
         with:
           name: release-macos-arm64
-          path: |
-            src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
 
-  build-android:
-    name: Android Release APK (arm64-v8a)
+  android-apk:
+    name: Android Release APK (arm64-v8a + Mihomo)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: "22"
           cache: npm
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: "17"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "./src-tauri -> target"
+          workspaces: "src-tauri -> target"
       - name: Configure Android NDK
         run: |
-          NDK_DIR=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1)
-          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
-      - name: Init Android & Debug-Keystore Fallback Signing
+          NDK_DIR=$(ls -d "${ANDROID_HOME}/ndk/"* 2>/dev/null | sort -V | tail -n 1)
+          echo "NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "$GITHUB_ENV"
+      - name: Init Android, Inject Mihomo libmihomo.so + VpnService & Signing
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           npm ci
           npx tauri android init --ci
-          python3 - << 'PYEOF'
-          p = "src-tauri/gen/android/app/build.gradle.kts"
-          with open(p, "r", encoding="utf-8") as f:
-              text = f.read()
-          if 'signingConfig = signingConfigs.getByName("debug")' not in text:
-              target = 'getByName("release") {'
-              if target in text:
-                  text = text.replace(target, target + '\n            signingConfig = signingConfigs.getByName("debug")', 1)
-              with open(p, "w", encoding="utf-8") as f:
-                  f.write(text)
-          PYEOF
-      - name: Build Android Release APK (stripped + LTO)
-        run: npx tauri android build --apk --target aarch64 --ci
-      - name: Collect APK & Enforce Size Gate (< 30 MB)
+          mkdir -p src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a /tmp/mihomo
+          gh release download "${MIHOMO_VERSION}" --repo MetaCubeX/mihomo --pattern "mihomo-android-arm64-v8-${MIHOMO_VERSION}.gz" -D /tmp/mihomo
+          gunzip -c /tmp/mihomo/mihomo-android-arm64-v8-${MIHOMO_VERSION}.gz > src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libmihomo.so
+          chmod +x src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libmihomo.so
+          ls -lh src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libmihomo.so
+          mkdir -p src-tauri/gen/android/app/src/main/java/dev/aidever/aetherroute
+          cp src-tauri/android-vpn-plugin/AetherVpnService.kt src-tauri/gen/android/app/src/main/java/dev/aidever/aetherroute/
+          python3 src-tauri/android-vpn-plugin/patch_manifest.py
+          KEYSTORE_PATH="$HOME/.android/debug.keystore"
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$KEYSTORE_PATH" ]; then
+            keytool -genkey -v -keystore "$KEYSTORE_PATH" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AetherRoute,O=AetherRoute,C=US"
+          fi
+          cat << 'GRADLE' >> src-tauri/gen/android/app/build.gradle.kts
+
+          android {
+              packaging {
+                  jniLibs {
+                      useLegacyPackaging = true
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("debug")
+                  }
+              }
+          }
+          GRADLE
+      - name: Build Android Release APK (stripped + LTO + Mihomo)
+        run: npx tauri android build --apk --target aarch64
+      - name: Collect APK & Enforce Realistic Size Gate (10 MB - 45 MB)
         run: |
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          test -n "$APK"
           cp "$APK" aether-route-android-arm64.apk
-          SIZE=$(stat -c%s aether-route-android-arm64.apk)
-          echo "APK size: $SIZE bytes"
-          ls -lh aether-route-android-arm64.apk
-          if [ "$SIZE" -gt 31457280 ]; then
-            echo "ERROR: APK exceeds 30 MB size gate!"
+          sha256sum aether-route-android-arm64.apk > aether-route-android-arm64.sha256
+          SIZE_BYTES=$(stat -c%s aether-route-android-arm64.apk)
+          echo "Android Release APK size: ${SIZE_BYTES} bytes"
+          if [ "$SIZE_BYTES" -lt 10485760 ]; then
+            echo "ERROR: APK unexpectedly small (< 10 MB) — Mihomo kernel missing!"
             exit 1
           fi
-          sha256sum aether-route-android-arm64.apk > aether-route-android-arm64.sha256
+          if [ "$SIZE_BYTES" -gt 47185920 ]; then
+            echo "ERROR: APK exceeds 45 MB hard limit!"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: release-android-arm64
@@ -148,19 +199,21 @@ jobs:
             aether-route-android-arm64.apk
             aether-route-android-arm64.sha256
 
-  publish-release:
+  publish:
     name: Publish GitHub Release
-    needs: [build-linux-headless, build-windows, build-macos-arm64, build-android]
+    needs: [linux-headless, desktop-windows, desktop-macos, android-apk]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v7
         with:
           path: artifacts
-          merge-multiple: true
+      - name: Flatten release files
+        run: |
+          mkdir -p release-files
+          find artifacts -type f -exec cp {} release-files/ \;
+          ls -lh release-files/
       - uses: softprops/action-gh-release@v2
         with:
+          files: release-files/*
           generate_release_notes: true
-          files: |
-            artifacts/*
-            artifacts/**/*

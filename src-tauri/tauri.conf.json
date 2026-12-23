@@ -1,6 +1,6 @@
 {
   "productName": "AetherRoute",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "dev.aidever.aetherroute",
   "build": {
     "beforeDevCommand": "npm run dev",

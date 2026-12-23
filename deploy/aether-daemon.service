@@ -1,0 +1,13 @@
+[Unit]
+Description=AetherRoute Headless Daemon
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/aether-daemon
+Environment=AETHER_BIND=127.0.0.1:17890
+Environment=AETHER_DATA_DIR=/var/lib/aether-route
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

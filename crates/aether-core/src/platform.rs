@@ -1,5 +1,6 @@
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 use std::process::Command;
 
 /// Single source of truth for platform capabilities shared across backend and frontend.
@@ -45,6 +46,7 @@ pub fn validate_proxy_endpoint(host: &str, port: u16) -> Result<String> {
     Ok(h.to_string())
 }
 
+#[allow(unused_variables)]
 pub fn apply_system_proxy(enable: bool, host: &str, port: u16) -> Result<String> {
     let clean_host = validate_proxy_endpoint(host, port)?;
     let caps = current_capabilities();
